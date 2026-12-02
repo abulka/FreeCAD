@@ -4,6 +4,20 @@ name: Sketchfix upstream sync
 # main (which carries the Sketcher symmetric-constraint fix), so that the monthly
 # build_release.yml cron (03:00 UTC, same day) builds latest upstream + the fix.
 # On merge conflicts this fails loudly - resolve manually, then re-run.
+#
+# NOTE ON THE PUSH TOKEN: the default GITHUB_TOKEN can never push a commit that
+# touches `.github/workflows/` - GitHub rejects it with "refusing to allow a
+# GitHub App to create or update workflow ... without `workflows` permission",
+# and no `permissions:` block can grant it. Upstream edits its workflows most
+# months, so a sync that merges upstream will regularly hit this.
+#
+#   * If the repository has a `SYNC_TOKEN` secret (a fine-grained PAT with
+#     Contents + Workflows read/write for this repo, or a classic PAT with the
+#     `repo` and `workflow` scopes), it is used and workflow updates sync too.
+#   * Otherwise the job still syncs the code: on a rejected push it drops the
+#     upstream `.github/workflows/` changes and pushes the rest. The build keeps
+#     running against the fork's own (working) workflows; upstream workflow
+#     updates then need a manual sync.
 
 on:
   schedule:
@@ -44,4 +58,27 @@ jobs:
           git log --oneline -5
 
       - name: Push main
-        run: git push origin main
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "${SYNC_TOKEN:-}" ]; then
+            echo "Pushing with SYNC_TOKEN (workflow files can be updated)."
+            git push "https://x-access-token:${SYNC_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
+            exit 0
+          fi
+
+          echo "No SYNC_TOKEN secret; pushing with GITHUB_TOKEN."
+          if git push origin HEAD:main; then
+            exit 0
+          fi
+
+          # The push was refused because the merge updates .github/workflows/.
+          # Keep the fork's own workflows and push the code-only merge instead.
+          echo "::warning::Push rejected (workflow files need the 'workflows' permission). Retrying without upstream workflow changes; add a SYNC_TOKEN secret to sync those automatically."
+          rm -rf .github/workflows
+          git checkout HEAD^1 -- .github/workflows
+          git add -A .github/workflows
+          git commit --amend --no-edit
+          git push origin HEAD:main
