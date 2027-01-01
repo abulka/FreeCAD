@@ -26,7 +26,8 @@
 # runs when the gui is up
 
 import FreeCAD
-import sys
+
+import os
 
 
 class OpenSCADWorkbench(Workbench):
@@ -132,7 +133,7 @@ class OpenSCADWorkbench(Workbench):
                     )
                     + "\n"
                 )
-            elif sys.executable.startswith("/tmp/"):  # Heuristic for AppImages
+            elif os.environ.get("APPIMAGE"):
                 FreeCAD.Console.PrintMessage(
                     translate(
                         "OpenSCAD",

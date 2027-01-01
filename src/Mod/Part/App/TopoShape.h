@@ -28,6 +28,8 @@
 #include <list>
 #include <unordered_map>
 
+#include <QVector>
+
 #include <App/ComplexGeoData.h>
 #include <Base/Exception.h>
 #include <Mod/Part/PartGlobal.h>
@@ -277,6 +279,15 @@ enum class RevolMode
     CutFromBase = 0,
     FuseWithBase = 1,
     None = 2
+};
+
+/// The kind of loft or sweep profile that a shape provides
+enum class ProfileKind
+{
+    Unusable,
+    Vertex,
+    OpenWire,
+    ClosedWire
 };
 
 /** The representation for a CAD Shape
@@ -3160,5 +3171,14 @@ struct PartExport MapperHistory: TopoShape::Mapper
     const std::vector<TopoDS_Shape>& modified(const TopoDS_Shape& s) const override;
     const std::vector<TopoDS_Shape>& generated(const TopoDS_Shape& s) const override;
 };
+
+/**
+ * @brief Determine what kind of loft or sweep profile a shape provides.
+ *
+ * @param[in] shape The candidate profile shape.
+ * @return The kind of profile, or @c ProfileKind::Unusable if the shape cannot be reduced to a
+ * single wire or vertex.
+ */
+PartExport ProfileKind classifyProfile(const TopoShape& shape);
 
 }  // namespace Part

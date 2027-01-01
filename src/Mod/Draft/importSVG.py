@@ -964,11 +964,18 @@ class svgHandler(xml.sax.ContentHandler):
             if not pathname:
                 pathname = "Ellipse"
             c = Vector(data.get("cx", 0), -data.get("cy", 0), 0)
-            rx = data["rx"]
-            ry = data["ry"]
+            rx = data.get("rx")
+            ry = data.get("ry")
 
+            if rx is None or ry is None:
+                _wrn("Skipping SVG ellipse with missing 'rx' or 'ry'")
+                return
             if rx < 0 or ry < 0:
                 _wrn("Warning: 'rx' or 'ry' is negative, check the SVG file")
+                return
+            # A zero radius disables rendering of this ellipse.
+            if rx == 0 or ry == 0:
+                return
 
             if rx > ry:
                 sh = Part.Ellipse(c, rx, ry).toShape()
@@ -1217,7 +1224,6 @@ def getContents(filename, tag, stringmode=False):
     if stringmode:
         contents = filename
     else:
-        # Use the native Python open which was saved as `pyopen`
         f = pyopen(filename)
         contents = f.read()
         f.close()
@@ -1392,7 +1398,6 @@ def export(exportList, filename):
     sizey = maxy - miny
     miny += margin
 
-    # Use the native Python open which was saved as `pyopen`
     svg = pyopen(filename, "w")
 
     # Write header.

@@ -74,17 +74,25 @@ private:
     int addCurrentLink();
     void assignToolTipsFromPropertyDocs();
     void adaptVisibilityToMode();
+    void translateSidesList(int index);
+    void updateStartReference();
 
 private Q_SLOTS:
+    void onStartModeChanged(int);
+    void onStartOffsetChanged(double);
+    void onSelectStartReference(bool);
     void onPitchChanged(double);
     void onHeightChanged(double);
+    void onHeight2Changed(double);
     void onTurnsChanged(double);
+    void onTurns2Changed(double);
     void onAngleChanged(double);
     void onGrowthChanged(double);
     void onAxisChanged(int);
     void onLeftHandedChanged(bool);
     void onReversedChanged(bool);
     void onModeChanged(int);
+    void onSidesModeChanged(int);
 
 
 protected:
@@ -98,13 +106,16 @@ protected:
     // mirrors of helixes's properties
     App::PropertyLength* propPitch;
     App::PropertyLength* propHeight;
+    App::PropertyLength* propHeight2;
     App::PropertyFloatConstraint* propTurns;
+    App::PropertyFloatConstraint* propTurns2;
     App::PropertyBool* propLeftHanded;
     App::PropertyBool* propReversed;
     App::PropertyLinkSub* propReferenceAxis;
     App::PropertyAngle* propAngle;
     App::PropertyDistance* propGrowth;
     App::PropertyEnumeration* propMode;
+    App::PropertyEnumeration* propSideType;
 
 
 private:
@@ -133,7 +144,10 @@ private:
 
     std::unique_ptr<Gui::GizmoContainer> gizmoContainer;
     Gui::LinearGizmo* heightGizmo = nullptr;
+    Gui::LinearGizmo* heightGizmo2 = nullptr;
+    Gui::RotationGizmo* startOffsetGizmo = nullptr;
     void setupGizmos(ViewProviderHelix* vp);
+    void bindHeightGizmos();
     void setGizmoPositions();
 };
 

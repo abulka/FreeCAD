@@ -634,8 +634,8 @@ class _Wall(ArchComponent.Component):
             FreeCAD.Console.PrintWarning(
                 translate(
                     "Arch",
-                    f"Cannot create or update {obj.Label} as its length, height or width is zero, and there are no solids in its additions",
-                )
+                    "Cannot create or update {0} as its length, height or width is zero, and there are no solids in its additions",
+                ).format(obj.Label)
                 + "\n"
             )
 
@@ -1420,8 +1420,8 @@ class _Wall(ArchComponent.Component):
                         FreeCAD.Console.PrintWarning(
                             translate(
                                 "Arch",
-                                f"No supported edges in Base object of {obj.Label} (line, circle, arc, ellipse)",
-                            )
+                                "No supported edges in Base object of {0} (line, circle, arc, ellipse)",
+                            ).format(obj.Label)
                             + "\n"
                         )
 
@@ -2013,7 +2013,9 @@ class _ViewProviderWall(ArchComponent.ViewProviderComponent):
             List containing the names of the new display modes.
         """
 
-        modes = ArchComponent.ViewProviderComponent.getDisplayModes(self, vobj) + ["Footprint"]
+        modes = ArchComponent.ViewProviderComponent.getDisplayModes(self, vobj) + [
+            QT_TRANSLATE_NOOP("DisplayModes", "Footprint")
+        ]
         return modes
 
     def setDisplayMode(self, mode):

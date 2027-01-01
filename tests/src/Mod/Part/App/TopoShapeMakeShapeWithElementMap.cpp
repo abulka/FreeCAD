@@ -7,7 +7,6 @@
 #include "src/App/InitApplication.h"
 #include "PartTestHelpers.h"
 #include <Mod/Part/App/TopoShape.h>
-#include <Mod/Part/App/TopoShapeOpCode.h>
 
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Edge.hxx>
@@ -264,7 +263,7 @@ void testFindSubShapesForSourceWithTypeAndIndex(
     QT_WARNING_PUSH
     QT_WARNING_DISABLE_MSVC(4834)  // Discarding a [[nodiscard]], which we are about to do...
     // We check that the IndexedName is one of the keys...
-    EXPECT_NO_THROW(elementStdMap.at(indexedName));
+    EXPECT_NO_THROW((void)elementStdMap.at(indexedName));
     // ... that the element name is in the MappedName...
     EXPECT_NE(mappedName.find(shapeName.c_str()), -1);
     EXPECT_EQ(mappedName.toString().back(), shapeTypePrefix);
@@ -290,7 +289,7 @@ void testFindSubShapesForSourceWithType(
     // ... we also check that we don't find shapes that don't exist and therefore don't
     // have either an IndexedName or a MappedName
     IndexedName fakeIndexedName {shapeTypeStr.c_str(), (int)source.countSubElements(shapeType) + 1};
-    EXPECT_THROW(elementStdMap.at(fakeIndexedName), std::out_of_range);
+    EXPECT_THROW((void)elementStdMap.at(fakeIndexedName), std::out_of_range);
     QT_WARNING_POP
 }
 
@@ -355,13 +354,4 @@ TEST_F(TopoShapeMakeShapeWithElementMapTests, findMakerOpInElementMap)
         //                      -1);  // ... we check that there's the "MAK" OpCode
         //}
     }
-}
-
-std::string composeTagInfo(const MappedElement& element, const TopoShape& shape)
-{
-    std::string elementNameStr {element.name.constPostfix()};
-    std::string tagInfo = POSTFIX_TAG + std::to_string(shape.Tag);
-    tagInfo += ":" + std::to_string(elementNameStr.substr(0, elementNameStr.find(tagInfo)).length());
-
-    return tagInfo;
 }

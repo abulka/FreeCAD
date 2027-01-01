@@ -22,9 +22,13 @@
  *                                                                          *
  ***************************************************************************/
 
+#include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <iterator>
 #include <limits>
 #include <sstream>
+#include <vector>
 
 #ifndef _Standard_Version_HeaderFile
 # include <Standard_Version.hxx>
@@ -103,6 +107,7 @@
 #include <App/ElementMap.h>
 #include <App/ElementNamingUtils.h>
 #include <Base/BoundBox.h>
+#include <Base/Console.h>
 #include <Base/Exception.h>
 #include <Base/Sequencer.h>
 #include <Base/Tools.h>
@@ -144,12 +149,7 @@ void TopoShape::initCache(int reset) const
 
 Data::ElementMapPtr TopoShape::resetElementMap(Data::ElementMapPtr elementMap)
 {
-    if (_cache && elementMap != this->elementMap(false)) {
-        for (auto& info : _cache->shapeAncestryCache) {
-            info.clear();
-        }
-    }
-    else {
+    if (!_cache || elementMap == this->elementMap(false)) {
         initCache();
     }
     if (elementMap) {
@@ -773,7 +773,7 @@ void TopoShape::setupChild(
         child.tag = 0;
     }
     if (op) {
-        child.postfix = op;
+        child.postfix = Base::ByteBuffer::copy(Base::asBytes(op, std::strlen(op)));
     }
 }
 
@@ -1023,7 +1023,7 @@ std::vector<Data::ElementMap::MappedChildElements> TopoShape::createChildMap(
             child.elementMap = topoShape.elementMap();
             child.tag = topoShape.Tag;
             if (op) {
-                child.postfix = op;
+                child.postfix = Base::ByteBuffer::copy(Base::asBytes(op, std::strlen(op)));
             }
         }
     }
@@ -1087,7 +1087,7 @@ void TopoShape::mapSubElement(const std::vector<TopoShape>& shapes, const char* 
                     child.elementMap = s.elementMap();
                     child.tag = s.Tag;
                     if (op) {
-                        child.postfix = op;
+                        child.postfix = Base::ByteBuffer::copy(Base::asBytes(op, std::strlen(op)));
                     }
                 }
             }
@@ -1132,14 +1132,9 @@ std::vector<TopoShape> TopoShape::getSubTopoShapes(TopAbs_ShapeEnum type, TopAbs
 
     auto res = _cache->getAncestry(type).getTopoShapes(*this);
     if (avoid != TopAbs_SHAPE && hasSubShape(avoid)) {
-        for (auto it = res.begin(); it != res.end();) {
-            if (_cache->findAncestor(_Shape, it->getShape(), avoid).IsNull()) {
-                ++it;
-            }
-            else {
-                it = res.erase(it);
-            }
-        }
+        std::erase_if(res, [this, avoid](const TopoShape& shape) {
+            return !_cache->findAncestor(_Shape, shape.getShape(), avoid).IsNull();
+        });
     }
     return res;
 }
@@ -1745,7 +1740,7 @@ TopoShape& TopoShape::makeShapeWithElementMap(
                         }
                         name_type = 0;
                     }
-                    sids += other_info.sids;
+                    sids.insert(sids.end(), other_info.sids.begin(), other_info.sids.end());
                     // To avoid the name becoming to long, just put some limit here
                     if (++count == 4) {
                         break;
@@ -1921,7 +1916,7 @@ TopoShape& TopoShape::makeShapeWithElementMap(
                     }
                     auto res = names.emplace(name, prevElement);
                     if (res.second) {
-                        sids += sid;
+                        sids.insert(sids.end(), sid.begin(), sid.end());
                     }
                     else if (prevElement != res.first->second) {
                         // The seam edge will appear twice, which is normal. We
@@ -2380,31 +2375,50 @@ TopoShape& TopoShape::makeElementCompound(
     return *this;
 }
 
+/**
+ * @brief Reduce a shape to the single wire or vertex used as a loft or sweep profile.
+ *
+ * @param[in] shape The candidate profile shape.
+ * @return The wire or vertex and its kind, or a null shape and @c ProfileKind::Unusable.
+ */
+static std::pair<TopoShape, ProfileKind> prepareProfile(TopoShape shape)
+{
+    if (shape.countSubShapes(TopAbs_FACE) == 1) {
+        shape = shape.getSubTopoShape(TopAbs_FACE, 1).splitWires();
+    }
+    else if (shape.countSubShapes(TopAbs_WIRE) == 0 && shape.countSubShapes(TopAbs_EDGE) > 0) {
+        shape = shape.makeElementWires();
+    }
+
+    if (shape.countSubShapes(TopAbs_WIRE) == 1) {
+        auto wire = shape.getSubTopoShape(TopAbs_WIRE, 1);
+        auto kind = BRep_Tool::IsClosed(wire.getShape()) ? ProfileKind::ClosedWire
+                                                         : ProfileKind::OpenWire;
+        return {wire, kind};
+    }
+    if (shape.countSubShapes(TopAbs_VERTEX) == 1) {
+        return {shape.getSubTopoShape(TopAbs_VERTEX, 1), ProfileKind::Vertex};
+    }
+    return {TopoShape {}, ProfileKind::Unusable};
+}
+
+ProfileKind classifyProfile(const TopoShape& shape)
+{
+    return prepareProfile(shape).second;
+}
+
 static std::vector<TopoShape> prepareProfiles(const std::vector<TopoShape>& shapes, size_t offset = 0)
 {
     std::vector<TopoShape> ret;
     for (size_t i = offset; i < shapes.size(); ++i) {
-        auto shape = shapes[i];
-        if (shape.isNull()) {
+        if (shapes[i].isNull()) {
             FC_THROWM(NullShapeException, "Null input shape");
         }
-        if (shape.countSubShapes(TopAbs_FACE) == 1) {
-            shape = shape.getSubTopoShape(TopAbs_FACE, 1).splitWires();
+        auto [profile, kind] = prepareProfile(shapes[i]);
+        if (kind == ProfileKind::Unusable) {
+            FC_THROWM(Base::CADKernelError, "Profile shape is not a single vertex, edge, wire nor face.");
         }
-        else if (shape.countSubShapes(TopAbs_WIRE) == 0 && shape.countSubShapes(TopAbs_EDGE) > 0) {
-            shape = shape.makeElementWires();
-        }
-
-        if (shape.countSubShapes(TopAbs_WIRE) == 1) {
-            ret.push_back(shape.getSubTopoShape(TopAbs_WIRE, 1));
-            continue;
-        }
-        else if (shape.countSubShapes(TopAbs_VERTEX) == 1) {
-            ret.push_back(shape.getSubTopoShape(TopAbs_VERTEX, 1));
-            continue;
-        }
-
-        FC_THROWM(Base::CADKernelError, "Profile shape is not a single vertex, edge, wire nor face.");
+        ret.push_back(profile);
     }
     if (ret.empty()) {
         FC_THROWM(Base::CADKernelError, "No profile");
@@ -3860,17 +3874,13 @@ TopoShape& TopoShape::makeElementFilledFace(
         bound = findBoundary(shapes);
         if (bound.isNull()) {
             // If no boundary is found, then try to build one.
+            const auto isEdge = [](const TopoShape& shape) {
+                return shape.shapeType(true) == TopAbs_EDGE;
+            };
             std::vector<TopoShape> edges;
-            for (auto it = shapes.begin(); it != shapes.end();) {
-                if (it->shapeType(true) == TopAbs_EDGE) {
-                    edges.push_back(*it);
-                    it = shapes.erase(it);
-                }
-                else {
-                    ++it;
-                }
-            }
-            if (edges.size()) {
+            std::ranges::copy_if(shapes, std::back_inserter(edges), isEdge);
+            if (!edges.empty()) {
+                std::erase_if(shapes, isEdge);
                 wires = TopoShape(0, Hasher)
                             .makeElementWires(edges, "", 0.0, ConnectionPolicy::mergeWithTolerance, &output)
                             .getSubTopoShapes(TopAbs_WIRE);
@@ -5452,7 +5462,8 @@ std::vector<Data::MappedName> TopoShape::decodeElementComboName(
     name.appendToBuffer(text, len, pos - len);
 
     if (this->Hasher) {
-        if (auto id = App::StringID::fromString(names.back().toRawBytes())) {
+        const auto rawBytes = names.back().toRawBytes();
+        if (auto id = App::StringID::fromString(rawBytes.view())) {
             if (App::StringIDRef sid = this->Hasher->getID(id)) {
                 names.pop_back();
                 names.emplace_back(sid);
@@ -6255,9 +6266,14 @@ TopoShape& TopoShape::makeElementBoolean(
     else if (tolerance < 0.0) {
         FCBRepAlgoAPIHelper::setAutoFuzzy(mk.get());
     }
-    mk->Build(std::make_unique<Part::ProgressIndicator>()->Start());
-    if (Base::Sequencer().wasCanceled()) {
-        FC_THROWM(Base::CADKernelError, "User aborted");
+    {
+        // Without an enclosing operation the indicator's destruction drops the cancel
+        // request, so it has to be read while the indicator is alive.
+        Part::ProgressIndicator progress;
+        mk->Build(progress.Start());
+        if (progress.UserBreak()) {
+            FC_THROWM(Base::CADKernelError, "User aborted");
+        }
     }
     makeElementShape(*mk, inputs, op, elementMapPolicy);
 
